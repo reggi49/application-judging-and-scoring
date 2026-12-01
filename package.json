@@ -15,8 +15,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
-    "db:demo": "tsx --env-file=.env prisma/seed-demo.ts",
     "backup": "tsx --env-file=.env scripts/backup.ts",
+    "sync:prod": "tsx --env-file=.env scripts/sync-from-server.ts",
     "icons": "tsx scripts/make-icons.ts"
   },
   "dependencies": {

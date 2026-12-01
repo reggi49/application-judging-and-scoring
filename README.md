@@ -97,6 +97,27 @@ npm run bundle
 
 ---
 
+## 🔄 Production ➔ Local Sync (No SSH Required)
+
+Pull a consistent SQLite snapshot (`VACUUM INTO`) and uploaded photos from your production server directly to your local environment for testing or archival:
+
+1. **Server `.env`**: Add a shared secret (at least 16 characters) and restart the Node server:
+   ```env
+   SYNC_SECRET="your-random-secret-at-least-16-chars"
+   ```
+2. **Local `.env`**: Set the production URL and matching `SYNC_SECRET`:
+   ```env
+   SYNC_SERVER_URL="https://your-production-domain.com"
+   SYNC_SECRET="your-random-secret-at-least-16-chars"
+   ```
+3. **Run sync locally**:
+   > **Important:** Do **not** run `npm run sync:prod` while `npm run dev` is active. SQLite (WAL mode) holds open file handles (`-wal` / `-shm`) while the dev server is running, so replacing the `.db` file mid-run can cause stale reads or I/O errors. Stop `npm run dev` (`Ctrl+C`) first, then run:
+   ```bash
+   npm run sync:prod && npm run dev
+   ```
+
+---
+
 ## 📄 License
 
 This project is open-source and available under the MIT License.

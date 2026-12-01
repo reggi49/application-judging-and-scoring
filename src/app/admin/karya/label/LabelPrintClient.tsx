@@ -45,7 +45,7 @@ export function LabelPrintClient({ items, eventId, eventNama }: LabelPrintClient
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [logoVariant, setLogoVariant] = useState<LogoVariant>("rwsa");
   const [fromSlot, setFromSlot] = useState<string>("1");
-  const [toSlot, setToSlot] = useState<string>(String(items.length || 75));
+  const [toSlot, setToSlot] = useState<string>(String(items.length || 100));
   const [showSettings, setShowSettings] = useState<boolean>(false);
 
   // State Checklist Pilihan Cetak QR (default kosong agar tidak salah cetak)
@@ -146,7 +146,7 @@ export function LabelPrintClient({ items, eventId, eventNama }: LabelPrintClient
 
   const handleResetRange = () => {
     setFromSlot("1");
-    setToSlot(String(items.length || 75));
+    setToSlot(String(items.length || 100));
   };
 
   const nudgeOffsetX = (delta: number) => setBtOffsetX((v) => Math.max(-40, Math.min(40, v + delta)));
@@ -277,7 +277,7 @@ export function LabelPrintClient({ items, eventId, eventNama }: LabelPrintClient
     }
   };
 
-  const isRangeAll = fromSlot === "1" && toSlot === String(items.length || 75);
+  const isRangeAll = fromSlot === "1" && toSlot === String(items.length || 100);
 
   return (
     <>
@@ -515,6 +515,7 @@ export function LabelPrintClient({ items, eventId, eventNama }: LabelPrintClient
                 [1, 25],
                 [26, 50],
                 [51, 75],
+                [76, 100],
               ].map(([a, b]) => {
                 const active = fromSlot === String(a) && toSlot === String(b);
                 return (

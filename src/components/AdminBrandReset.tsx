@@ -216,7 +216,7 @@ export function AdminBrandReset({
               {tab === "RESET" ? (
                 <>
                   <div className="rounded-lg border border-warn/50 bg-warn/10 p-3 text-xs text-warn leading-relaxed">
-                    <strong>Perhatian:</strong> Sistem akan membuat <strong>backup penuh terlebih dahulu</strong> sebelum mereset seluruh penilaian, riwayat nilai, foto karya, dan peserta ke 75 slot awal. Jika terjadi apa-apa, Anda bisa langsung klik tab <strong>Restore Database</strong> di atas.
+                    <strong>Perhatian:</strong> Sistem akan membuat <strong>backup penuh terlebih dahulu</strong> sebelum mereset seluruh penilaian, riwayat nilai, foto karya, dan peserta ke 100 slot awal. Jika terjadi apa-apa, Anda bisa langsung klik tab <strong>Restore Database</strong> di atas.
                   </div>
 
                   <form action={resetFormAction} className="space-y-3.5">

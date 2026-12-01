@@ -45,7 +45,7 @@ async function verifySqliteSnapshot(file: string) {
   }
 }
 
-async function dumpDatabase(target: string) {
+export async function dumpDatabase(target: string) {
   const raw = process.env.DATABASE_URL;
   if (!raw || !raw.startsWith("file:")) {
     throw new Error("DATABASE_URL harus menggunakan SQLite (file:...)");
@@ -68,7 +68,7 @@ async function dumpDatabase(target: string) {
   }
 }
 
-async function archiveUploads(target: string) {
+export async function archiveUploads(target: string) {
   const root = storageRoot();
   try {
     await stat(path.join(root, "uploads"));

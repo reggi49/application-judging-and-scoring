@@ -349,11 +349,11 @@ export function EventManager({
                 type="number"
                 min={0}
                 max={250}
-                defaultValue={75}
+                defaultValue={100}
                 className="input num"
               />
               <p className="mt-1 text-xs text-muted">
-                Isi `0` bila ingin mendaftarkan peserta satu per satu secara manual, atau `75` untuk menyiapkan slot nomor `001–075`.
+                Isi `0` bila ingin mendaftarkan peserta satu per satu secara manual, atau `100` untuk menyiapkan slot nomor `001–100`.
               </p>
             </div>
 

@@ -53,6 +53,7 @@ async function run() {
     "PANDUAN_VPS.md",
     "Dockerfile",
     "docker-compose.yml",
+    ".env", // agar tidak menimpa .env hosting & tidak membocorkan .env lokal
     ".env.production", // agar tidak menimpa .env hosting
     "start-vps.sh",
     "deploy.sh",
@@ -125,24 +126,27 @@ async function run() {
     }
   }
 
-  log("7. Menyalin konfigurasi, skema, dan panduan...");
+  log("7. Menyalin konfigurasi, skema, dan panduan (tanpa file DB/upload lokal)...");
   fs.copyFileSync(path.join(ROOT, ".env.example"), path.join(BUNDLE_DIR, ".env.example"));
   fs.copyFileSync(path.join(ROOT, "ecosystem.config.cjs"), path.join(BUNDLE_DIR, "ecosystem.config.cjs"));
   fs.copyFileSync(path.join(ROOT, "start.sh"), path.join(BUNDLE_DIR, "start.sh"));
   fs.copyFileSync(path.join(ROOT, "PANDUAN_HOSTING.md"), path.join(BUNDLE_DIR, "PANDUAN_HOSTING.md"));
   fs.copyFileSync(path.join(ROOT, "PANDUAN_HOSTING.md"), path.join(BUNDLE_DIR, "README.md"));
 
-  // Buat .env default dari .env.example
-  fs.copyFileSync(path.join(ROOT, ".env.example"), path.join(BUNDLE_DIR, ".env"));
-
-  // Prisma schema & migrations
+  // Prisma schema & migrations ONLY — JANGAN PERNAH sertakan *.db* lokal agar DB server tidak tertimpa!
   const prismaDest = path.join(BUNDLE_DIR, "prisma");
   fs.mkdirSync(prismaDest, { recursive: true });
   execSync(`cp -R "${path.join(ROOT, "prisma")}/." "${prismaDest}/"`, { stdio: "inherit" });
+  for (const file of fs.readdirSync(prismaDest)) {
+    if (/\.(db|db-wal|db-shm|db-journal|sqlite|sqlite3)(-wal|-shm|-journal)?$/i.test(file)) {
+      fs.rmSync(path.join(prismaDest, file), { force: true });
+    }
+  }
 
-  // Storage directories (uploads & backups)
+  // Storage directories kosong (uploads & backups) — bersihkan isi lokal bila ikut terbawa tracing
   const uploadsDir = path.join(BUNDLE_DIR, "storage/uploads");
   const backupsDir = path.join(BUNDLE_DIR, "storage/backups");
+  fs.rmSync(path.join(BUNDLE_DIR, "storage"), { recursive: true, force: true });
   fs.mkdirSync(uploadsDir, { recursive: true });
   fs.mkdirSync(backupsDir, { recursive: true });
   fs.writeFileSync(path.join(uploadsDir, ".gitkeep"), "");

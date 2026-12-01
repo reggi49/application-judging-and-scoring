@@ -51,7 +51,7 @@ export default async function LoginPage({
         orderBy: { juri: { kodeJuri: "asc" } },
       },
     },
-    orderBy: [{ isSelesai: "asc" }, { tanggal: "asc" }, { id: "asc" }],
+    orderBy: [{ isSelesai: "asc" }, { tanggal: "desc" }, { id: "desc" }],
   });
 
   const today = todayJakartaYmd();

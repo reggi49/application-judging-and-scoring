@@ -130,7 +130,7 @@ export async function createEventAction(_p: ActionState, fd: FormData): Promise<
     .int()
     .min(0, "Slot awal minimal 0.")
     .max(250, "Slot awal maksimal 250.")
-    .safeParse(fd.get("initialSlots") ?? "75");
+    .safeParse(fd.get("initialSlots") ?? "100");
   if (!slotsParsed.success) return fail(firstIssue(slotsParsed.error));
 
   const juriIds = parseJuriIdsFromFd(fd);
@@ -1104,7 +1104,7 @@ const resetDbSchema = z.object({
 
 /**
  * Backup penuh database + foto dengan nama kustom terlebih dahulu,
- * lalu reset seluruh data event, penjurian, karya, dan peserta kembali ke 1 event bersih (75 slot awal).
+ * lalu reset seluruh data event, penjurian, karya, dan peserta kembali ke 1 event bersih (100 slot awal).
  * Akun Admin, sesi login aktif, dan akun Dewan Juri tetap dipertahankan.
  */
 export async function backupAndResetDatabaseAction(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -1167,7 +1167,7 @@ export async function backupAndResetDatabaseAction(_p: ActionState, fd: FormData
         });
       }
 
-      const DEFAULT_SLOTS = 75;
+      const DEFAULT_SLOTS = 100;
       for (let i = 1; i <= DEFAULT_SLOTS; i++) {
         const nomorStr = String(i).padStart(3, "0");
         const peserta = await tx.peserta.create({
@@ -1206,7 +1206,7 @@ export async function backupAndResetDatabaseAction(_p: ActionState, fd: FormData
       aksi: "RESET_DATABASE",
       entitas: "backup",
       entitasId: backupInfo.name,
-      dataBaru: { backupName: backupInfo.name, backupSize: backupInfo.size, defaultSlots: 75, eventId: createdEvent.id },
+      dataBaru: { backupName: backupInfo.name, backupSize: backupInfo.size, defaultSlots: 100, eventId: createdEvent.id },
     });
   } catch (e) {
     return fail(
@@ -1221,7 +1221,7 @@ export async function backupAndResetDatabaseAction(_p: ActionState, fd: FormData
 
   return {
     ok: true,
-    message: `Backup penuh tersimpan (${backupInfo.name}) dan database berhasil di-reset ke 75 slot awal.`,
+    message: `Backup penuh tersimpan (${backupInfo.name}) dan database berhasil di-reset ke 100 slot awal.`,
   };
 }
 

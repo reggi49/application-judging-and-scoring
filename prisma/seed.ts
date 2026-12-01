@@ -3,7 +3,7 @@ import { hash } from "@node-rs/argon2";
 
 const db = new PrismaClient();
 
-const TOTAL_SLOT = 75;
+const TOTAL_SLOT = 100;
 
 const DEFAULT_KRITERIA = [
   { kode: "DESIGN", nama: "Kreativitas Design", deskripsi: "Design jok yang eksklusif, unik dan menarik", bobot: "30.00", urutan: 1 },
