@@ -15,6 +15,13 @@ export type PanelProps = {
   /** pemisah penyimpanan lokal: mis. "juri-3" atau "admin-1-for-3" */
   scope: string;
   endpoint: string;
+  event: {
+    id: number;
+    nama: string;
+    tanggal: string | null;
+    lokasi: string | null;
+    isSelesai: boolean;
+  };
   karya: {
     id?: number;
     kode: string;
@@ -27,7 +34,6 @@ export type PanelProps = {
   };
   kriteria: KriteriaView[];
   initial: PenilaianState | null;
-  fase: "PERSIAPAN" | "PENJURIAN" | "SELESAI";
   backHref: string;
   /** hanya mode admin: nama juri yang diwakili */
   onBehalfOf?: string;
@@ -78,8 +84,8 @@ function extractDisplayName(peserta: string, nama: string): string {
 
 export function PenilaianPanel(p: PanelProps) {
   const router = useRouter();
-  const { kriteria, karya } = p;
-  const storageKey = `${p.scope}:${karya.kode}`;
+  const { kriteria, karya, event } = p;
+  const storageKey = `${p.scope}:ev-${event.id}:${karya.kode}`;
 
   const [values, setValues] = useState<Record<string, string>>(() => toInputs(kriteria, p.initial?.nilai ?? {}));
   const [catatan, setCatatan] = useState(p.initial?.catatan ?? "");
@@ -138,7 +144,8 @@ export function PenilaianPanel(p: PanelProps) {
     showDeskripsiRef.current = showDeskripsi;
   }, [values, catatan, status, namaInput, whatsapp, deskripsi, showDeskripsi]);
 
-  const canEdit = p.fase === "PENJURIAN" && status !== "FINAL";
+  const canEdit = !event.isSelesai && status !== "FINAL";
+  const canEditInfo = !event.isSelesai;
 
   const nextTs = () => {
     tsRef.current = Math.max(Date.now(), tsRef.current + 1);
@@ -219,6 +226,7 @@ export function PenilaianPanel(p: PanelProps) {
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({
+          eventId: event.id,
           kodeKarya: karya.kode,
           clientUuid: uuidRef.current,
           nilai: payloadNilai(valuesRef.current),
@@ -268,7 +276,7 @@ export function PenilaianPanel(p: PanelProps) {
     } finally {
       syncingRef.current = false;
     }
-  }, [p.endpoint, karya.kode, payloadNilai, adoptServer, persistLocal, scheduleSync]);
+  }, [p.endpoint, event.id, karya.kode, payloadNilai, adoptServer, persistLocal, scheduleSync]);
 
   useEffect(() => {
     syncNowRef.current = syncNow;
@@ -491,6 +499,7 @@ export function PenilaianPanel(p: PanelProps) {
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({
+          eventId: event.id,
           kodeKarya: karya.kode,
           clientUuid: uuidRef.current,
           nilai: payloadNilai(valuesRef.current),
@@ -589,7 +598,7 @@ export function PenilaianPanel(p: PanelProps) {
   }, [persistLocal, scheduleInfoSync]);
 
   const reopenForEdit = async () => {
-    if (reopening || p.fase !== "PENJURIAN") return;
+    if (reopening || event.isSelesai) return;
     if (!confirm("Buka kembali nilai untuk dikoreksi? Nilai akan berstatus DRAFT hingga Anda kirim final kembali.")) {
       return;
     }
@@ -604,7 +613,7 @@ export function PenilaianPanel(p: PanelProps) {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({ kodeKarya: karya.kode }),
+        body: JSON.stringify({ eventId: event.id, kodeKarya: karya.kode }),
       });
       if (res.status === 401) {
         setSync("auth");
@@ -719,9 +728,9 @@ export function PenilaianPanel(p: PanelProps) {
           Mode fallback: Anda menginput nilai <strong>atas nama {p.onBehalfOf}</strong>. Tindakan ini ditandai &quot;diinput admin&quot; dan tercatat di audit log.
         </p>
       )}
-      {p.fase !== "PENJURIAN" && (
+      {event.isSelesai && (
         <p className="mb-4 rounded-md border border-warn/50 bg-warn/10 px-3 py-2 text-sm text-warn">
-          Fase penjurian sedang {p.fase === "PERSIAPAN" ? "belum dibuka" : "ditutup"}; nilai tidak dapat diubah.
+          Event <strong>{event.nama}</strong> telah ditandai Selesai (read-only); nilai tidak dapat diubah.
         </p>
       )}
       {serverMsg && (
@@ -746,6 +755,12 @@ export function PenilaianPanel(p: PanelProps) {
           <div className="card mb-4 p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-muted mb-1">
+                  {event.nama}
+                  {[event.tanggal, event.lokasi].filter(Boolean).length > 0
+                    ? ` · ${[event.tanggal, event.lokasi].filter(Boolean).join(" · ")}`
+                    : ""}
+                </p>
                 <p className="text-xs font-bold uppercase tracking-[0.25em] text-gold-light">Nomor Slot Peserta</p>
                 <h1 id="judul-karya" className="font-title gold-text num text-4xl font-black leading-tight sm:text-5xl tracking-wider mt-0.5">
                   #{karya.kode}
@@ -787,7 +802,9 @@ export function PenilaianPanel(p: PanelProps) {
                   type="text"
                   maxLength={150}
                   value={namaInput}
+                  readOnly={!canEditInfo}
                   onChange={(e) => {
+                    if (!canEditInfo) return;
                     const val = e.target.value;
                     setNamaInput(val);
                     namaRef.current = val;
@@ -813,7 +830,9 @@ export function PenilaianPanel(p: PanelProps) {
                   autoComplete="tel-national"
                   maxLength={25}
                   value={whatsapp}
+                  readOnly={!canEditInfo}
                   onChange={(e) => {
+                    if (!canEditInfo) return;
                     const val = e.target.value.replace(/\D/g, "").slice(0, 25);
                     setWhatsapp(val);
                     whatsappRef.current = val;
@@ -860,7 +879,9 @@ export function PenilaianPanel(p: PanelProps) {
                     maxLength={2000}
                     className="input text-sm font-semibold w-full leading-relaxed p-3 shadow-inner"
                     value={deskripsi}
+                    readOnly={!canEditInfo}
                     onChange={(e) => {
+                      if (!canEditInfo) return;
                       const val = e.target.value;
                       setDeskripsi(val);
                       deskripsiRef.current = val;
@@ -884,7 +905,7 @@ export function PenilaianPanel(p: PanelProps) {
                 <p className="text-xs text-[#ded7c8]">{fotos.length}/5 foto terunggah (berbagi ke semua juri)</p>
               </div>
 
-              {karya.id && fotos.length < 5 && (
+              {karya.id && canEditInfo && fotos.length < 5 && (
                 <div className="flex items-center gap-2">
                   <input
                     ref={cameraInputRef}
@@ -948,7 +969,7 @@ export function PenilaianPanel(p: PanelProps) {
                         className="h-full w-full object-cover"
                         loading="lazy"
                       />
-                      {karya.id && (
+                      {karya.id && canEditInfo && (
                         <button
                           type="button"
                           onClick={() => handleDeleteFoto(f.id)}
@@ -964,7 +985,7 @@ export function PenilaianPanel(p: PanelProps) {
                 </div>
                 <Gallery fotos={fotos} alt={namaInput || karya.nama} />
               </div>
-            ) : (
+            ) : canEditInfo ? (
               <button
                 type="button"
                 disabled={uploadingFoto}
@@ -994,6 +1015,10 @@ export function PenilaianPanel(p: PanelProps) {
                   Klik di sini untuk langsung membuka kamera smartphone
                 </p>
               </button>
+            ) : (
+              <div className="rounded-xl border border-dashed border-line/80 bg-panel2/40 p-6 text-center">
+                <p className="text-sm font-bold text-white">Belum ada foto motor</p>
+              </div>
             )}
           </div>
         </section>
@@ -1114,11 +1139,11 @@ export function PenilaianPanel(p: PanelProps) {
           {status === "FINAL" ? (
             <div className="flex flex-wrap items-center justify-end gap-2">
               <p className="hidden sm:block text-sm font-bold text-ok bg-ok/15 border border-ok/50 px-3.5 py-2.5 rounded-lg">
-                {p.fase === "PENJURIAN"
+                {!event.isSelesai
                   ? "Nilai final tersimpan."
-                  : "Nilai final terkunci (penjurian ditutup)."}
+                  : "Nilai final terkunci (event selesai)."}
               </p>
-              {p.fase === "PENJURIAN" && (
+              {!event.isSelesai && (
                 <button
                   type="button"
                   onClick={reopenForEdit}

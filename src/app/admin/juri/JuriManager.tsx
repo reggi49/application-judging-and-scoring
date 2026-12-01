@@ -11,6 +11,14 @@ import {
 import type { ActionState } from "@/lib/action-state";
 import { FormMessage, SubmitButton } from "@/components/FormBits";
 
+export type JuriEventOption = {
+  id: number;
+  nama: string;
+  tanggalLabel: string;
+  lokasi: string | null;
+  isSelesai: boolean;
+};
+
 export type JuriItem = {
   id: number;
   kodeJuri: string;
@@ -18,16 +26,27 @@ export type JuriItem = {
   username: string;
   isActive: boolean;
   finalCount: number;
+  eventIds: number[];
 };
 
 const PAGE_SIZE = 20;
 
-export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
+export function JuriManager({
+  juriList,
+  eventOptions,
+}: {
+  juriList: JuriItem[];
+  eventOptions: JuriEventOption[];
+}) {
   const router = useRouter();
   const [createState, createFormAction] = useActionState(createJuriAction, {});
   const [editId, setEditId] = useState<number | null>(null);
   const [editKode, setEditKode] = useState<string>("");
   const [editNama, setEditNama] = useState<string>("");
+  const [editEventIds, setEditEventIds] = useState<Set<number>>(new Set());
+  const [createEventIds, setCreateEventIds] = useState<Set<number>>(
+    () => new Set(eventOptions.filter((e) => !e.isSelesai).map((e) => e.id)),
+  );
   const [editState, editFormAction, isEditPending] = useActionState(
     async (prev: ActionState, fd: FormData) => {
       const res = await updateJuriAction(prev, fd);
@@ -44,10 +63,31 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
   const [page, setPage] = useState(1);
   const [showAddModal, setShowAddModal] = useState(false);
 
+  const eventMap = useMemo(() => new Map(eventOptions.map((e) => [e.id, e])), [eventOptions]);
+
   const startEdit = (j: JuriItem) => {
     setEditId(j.id);
     setEditKode(j.kodeJuri);
     setEditNama(j.nama);
+    setEditEventIds(new Set(j.eventIds));
+  };
+
+  const toggleEditEvent = (eventId: number) => {
+    setEditEventIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(eventId)) next.delete(eventId);
+      else next.add(eventId);
+      return next;
+    });
+  };
+
+  const toggleCreateEvent = (eventId: number) => {
+    setCreateEventIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(eventId)) next.delete(eventId);
+      else next.add(eventId);
+      return next;
+    });
   };
 
   const counts = useMemo(() => {
@@ -98,7 +138,6 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
       <FormMessage state={createState} />
       <FormMessage state={editState} />
 
-      {/* Kontrol Mobile & Desktop: Pencarian, Filter Cepat, & Tombol Tambah */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 items-center gap-2 max-w-md w-full">
           <input
@@ -154,7 +193,6 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
             type="button"
             onClick={() => {
               setShowAddModal((v) => !v);
-              // scroll smooth ke form di mobile jika dibuka
               if (!showAddModal) {
                 setTimeout(() => {
                   document.getElementById("form-tambah-juri")?.scrollIntoView({ behavior: "smooth" });
@@ -168,24 +206,23 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        {/* Kolom Kiri: Tabel Juri (Desktop) & Kartu Juri Mewah (Mobile) */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
         <section aria-label="Daftar Dewan Juri" className="space-y-4">
           <div className="text-xs font-semibold text-[#ded7c8]">
             Menampilkan <strong>{filtered.length === 0 ? 0 : startIndex + 1}–{Math.min(startIndex + PAGE_SIZE, filtered.length)}</strong> dari total <strong>{filtered.length}</strong> dewan juri
             {filtered.length > PAGE_SIZE && <span> (20 juri per halaman)</span>}
           </div>
 
-          {/* TAMPILAN 1: DESKTOP & TABLET (Tabel Rapi Sejajar) */}
+          {/* DESKTOP & TABLET */}
           <div className="hidden sm:block card table-wrap shadow-xl">
             <table className="tbl">
               <thead>
                 <tr>
                   <th className="w-24">ID Juri</th>
-                  <th>Nama Dewan Juri</th>
-                  <th className="w-28 num text-center">Status</th>
-                  <th className="w-28 num text-center">Karya Final</th>
-                  <th className="w-60 text-right">Aksi</th>
+                  <th>Nama &amp; Event Ditugaskan</th>
+                  <th className="w-24 num text-center">Status</th>
+                  <th className="w-24 num text-center">Final</th>
+                  <th className="w-56 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -200,70 +237,122 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
                 ) : (
                   paginated.map((j) => (
                     <tr key={j.id}>
-                      <td className="num font-black text-lg text-gold-light tracking-wide">{j.kodeJuri}</td>
+                      <td className="num font-black text-lg text-gold-light tracking-wide align-top">{j.kodeJuri}</td>
                       <td>
                         {editId === j.id ? (
-                          <form action={editFormAction} className="flex flex-wrap items-center gap-2">
+                          <form action={editFormAction} className="space-y-3">
                             <input type="hidden" name="id" value={j.id} />
-                            <input
-                              name="kodeJuri"
-                              value={editKode}
-                              onChange={(e) => setEditKode(e.target.value.toUpperCase())}
-                              minLength={2}
-                              maxLength={20}
-                              placeholder="ID"
-                              aria-label="ID Juri"
-                              className="w-24 rounded-lg border border-line bg-[#201e1a] px-2.5 py-2 text-xs font-black uppercase text-gold-light focus:border-gold focus:outline-none"
-                              required
-                            />
-                            <input
-                              name="nama"
-                              value={editNama}
-                              onChange={(e) => setEditNama(e.target.value)}
-                              minLength={2}
-                              maxLength={120}
-                              placeholder="Nama lengkap juri"
-                              aria-label="Nama Dewan Juri"
-                              className="flex-1 min-w-[160px] rounded-lg border border-gold/70 bg-[#201e1a] px-3 py-2 text-sm font-semibold text-white focus:border-gold focus:outline-none"
-                              required
-                              autoFocus
-                            />
-                            <button
-                              type="submit"
-                              disabled={isEditPending}
-                              className="inline-flex items-center justify-center rounded-lg bg-gradient-to-b from-[#ffeaae] via-[#f3be4d] to-[#cf9324] border border-[#fff2c8] px-3 py-2 text-xs font-bold text-[#141006] hover:brightness-105 disabled:opacity-50"
-                            >
-                              {isEditPending ? "Menyimpan…" : "Simpan"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isEditPending}
-                              className="inline-flex items-center justify-center rounded-lg border border-line bg-[#2b2721] px-3 py-2 text-xs font-semibold text-muted hover:text-white"
-                              onClick={() => setEditId(null)}
-                            >
-                              Batal
-                            </button>
+                            <input type="hidden" name="includeEvents" value="1" />
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                name="kodeJuri"
+                                value={editKode}
+                                onChange={(e) => setEditKode(e.target.value.toUpperCase())}
+                                minLength={2}
+                                maxLength={20}
+                                placeholder="ID"
+                                aria-label="ID Juri"
+                                className="w-24 rounded-lg border border-line bg-[#201e1a] px-2.5 py-2 text-xs font-black uppercase text-gold-light focus:border-gold focus:outline-none"
+                                required
+                              />
+                              <input
+                                name="nama"
+                                value={editNama}
+                                onChange={(e) => setEditNama(e.target.value)}
+                                minLength={2}
+                                maxLength={120}
+                                placeholder="Nama lengkap juri"
+                                aria-label="Nama Dewan Juri"
+                                className="flex-1 min-w-[160px] rounded-lg border border-gold/70 bg-[#201e1a] px-3 py-2 text-sm font-semibold text-white focus:border-gold focus:outline-none"
+                                required
+                                autoFocus
+                              />
+                            </div>
+
+                            {eventOptions.length > 0 && (
+                              <div className="rounded-lg border border-line bg-[#181612] p-2.5">
+                                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-gold-light">
+                                  Checklist Penugasan Event:
+                                </p>
+                                <div className="grid gap-1.5 sm:grid-cols-2">
+                                  {eventOptions.map((ev) => (
+                                    <label
+                                      key={ev.id}
+                                      className="flex cursor-pointer items-center gap-2 rounded border border-line/70 bg-panel2/60 px-2.5 py-1.5 text-xs text-white hover:border-gold/60"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        name="eventIds"
+                                        value={ev.id}
+                                        checked={editEventIds.has(ev.id)}
+                                        onChange={() => toggleEditEvent(ev.id)}
+                                        className="h-3.5 w-3.5 accent-gold cursor-pointer"
+                                      />
+                                      <span className="truncate font-semibold">{ev.nama}</span>
+                                      {ev.isSelesai && <span className="text-[10px] text-gold-light">(Selesai)</span>}
+                                    </label>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="submit"
+                                disabled={isEditPending}
+                                className="inline-flex items-center justify-center rounded-lg bg-gradient-to-b from-[#ffeaae] via-[#f3be4d] to-[#cf9324] border border-[#fff2c8] px-3 py-2 text-xs font-bold text-[#141006] hover:brightness-105 disabled:opacity-50"
+                              >
+                                {isEditPending ? "Menyimpan…" : "Simpan"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isEditPending}
+                                className="inline-flex items-center justify-center rounded-lg border border-line bg-[#2b2721] px-3 py-2 text-xs font-semibold text-muted hover:text-white"
+                                onClick={() => setEditId(null)}
+                              >
+                                Batal
+                              </button>
+                            </div>
                           </form>
                         ) : (
                           <div>
                             <div className="font-bold text-white text-base">{j.nama}</div>
-                            <div className="text-xs text-[#ded7c8]">Akses login tanpa password</div>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {j.eventIds.length === 0 ? (
+                                <span className="text-[11px] font-semibold text-warn">
+                                  Belum ditugaskan ke event mana pun
+                                </span>
+                              ) : (
+                                j.eventIds.map((evId) => {
+                                  const ev = eventMap.get(evId);
+                                  if (!ev) return null;
+                                  return (
+                                    <span
+                                      key={evId}
+                                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                                        ev.isSelesai
+                                          ? "border-line bg-panel2 text-muted"
+                                          : "border-gold/40 bg-gold/10 text-gold-light"
+                                      }`}
+                                    >
+                                      {ev.nama}
+                                    </span>
+                                  );
+                                })
+                              )}
+                            </div>
                           </div>
                         )}
                       </td>
-                      <td className="num text-center">
-                        <span
-                          className={`badge ${
-                            j.isActive ? "badge-ok" : "badge-bad"
-                          }`}
-                        >
+                      <td className="num text-center align-top">
+                        <span className={`badge ${j.isActive ? "badge-ok" : "badge-bad"}`}>
                           {j.isActive ? "Aktif" : "Nonaktif"}
                         </span>
                       </td>
-                      <td className="num text-center">
+                      <td className="num text-center align-top">
                         <span className="badge badge-gold font-bold">{j.finalCount}</span>
                       </td>
-                      <td className="text-right">
+                      <td className="text-right align-top">
                         <div className="flex flex-wrap justify-end gap-1.5">
                           {editId !== j.id && (
                             <button
@@ -271,7 +360,7 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
                               onClick={() => startEdit(j)}
                               className="inline-flex items-center gap-1 rounded-lg border border-gold/60 bg-gold/10 px-3 py-1.5 text-xs font-bold text-gold-light hover:bg-gold hover:text-ink transition-colors"
                             >
-                              Edit
+                              Edit &amp; Event
                             </button>
                           )}
 
@@ -307,7 +396,7 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
             </table>
           </div>
 
-          {/* TAMPILAN 2: MOBILE SMARTPHONE (< 640px) — Kartu Eksekutif Responsif */}
+          {/* MOBILE SMARTPHONE */}
           <div className="sm:hidden space-y-3">
             {filtered.length === 0 ? (
               <div className="card p-6 text-center text-muted">
@@ -319,7 +408,6 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
                   key={j.id}
                   className="card p-4 space-y-3 border-line transition-all hover:border-gold shadow-md"
                 >
-                  {/* Header Kartu: Avatar ID Juri & Status */}
                   <div className="flex items-center justify-between gap-3 border-b border-line pb-3">
                     <div className="flex items-center gap-3">
                       <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-gold bg-gradient-to-br from-[#3b3223] to-[#241f17] font-title text-xl font-black text-gold-light shadow-inner">
@@ -327,7 +415,7 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
                       </div>
                       <div className="min-w-0">
                         <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#ded7c8] block">
-                          Dewan Juri RWSA
+                          Master Dewan Juri
                         </span>
                         <h3 className="font-bold text-white text-base leading-tight">
                           {j.nama}
@@ -335,22 +423,18 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
                       </div>
                     </div>
 
-                    <span
-                      className={`badge shrink-0 text-xs font-bold ${
-                        j.isActive ? "badge-ok" : "badge-bad"
-                      }`}
-                    >
+                    <span className={`badge shrink-0 text-xs font-bold ${j.isActive ? "badge-ok" : "badge-bad"}`}>
                       {j.isActive ? "Aktif" : "Nonaktif"}
                     </span>
                   </div>
 
-                  {/* Mode Edit Mobile */}
                   {editId === j.id ? (
                     <form
                       action={editFormAction}
-                      className="space-y-2.5 rounded-lg bg-panel2/80 p-3 border border-gold-dark/60"
+                      className="space-y-3 rounded-lg bg-panel2/80 p-3 border border-gold-dark/60"
                     >
                       <input type="hidden" name="id" value={j.id} />
+                      <input type="hidden" name="includeEvents" value="1" />
                       <div className="grid grid-cols-[96px_1fr] gap-2">
                         <div>
                           <label className="text-[11px] font-bold text-gold-light block mb-1">
@@ -382,6 +466,32 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
                           />
                         </div>
                       </div>
+
+                      {eventOptions.length > 0 && (
+                        <div className="space-y-1.5">
+                          <span className="text-[11px] font-bold text-gold-light block">
+                            Checklist Penugasan Event:
+                          </span>
+                          {eventOptions.map((ev) => (
+                            <label
+                              key={ev.id}
+                              className="flex cursor-pointer items-center gap-2 rounded border border-line bg-[#181612] px-2.5 py-2 text-xs text-white"
+                            >
+                              <input
+                                type="checkbox"
+                                name="eventIds"
+                                value={ev.id}
+                                checked={editEventIds.has(ev.id)}
+                                onChange={() => toggleEditEvent(ev.id)}
+                                className="h-4 w-4 accent-gold cursor-pointer"
+                              />
+                              <span className="flex-1 truncate font-semibold">{ev.nama}</span>
+                              {ev.isSelesai && <span className="text-[10px] text-muted">(Selesai)</span>}
+                            </label>
+                          ))}
+                        </div>
+                      )}
+
                       <div className="flex items-center gap-2 pt-1">
                         <button
                           type="submit"
@@ -401,22 +511,38 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
                       </div>
                     </form>
                   ) : (
-                    /* Rincian Info & Progres Nilai */
-                    <div className="flex items-center justify-between rounded-lg bg-panel2/60 p-2.5 border border-line">
-                      <div className="text-xs text-[#ded7c8]">
-                        <span className="block font-semibold text-white">Login Passwordless</span>
-                        <span className="text-[11px] text-muted">Juri pilih nama di layar masuk</span>
+                    <div className="space-y-2 rounded-lg bg-panel2/60 p-2.5 border border-line">
+                      <div className="flex items-center justify-between">
+                        <div className="text-xs text-[#ded7c8]">
+                          <span className="block font-semibold text-white">Event Ditugaskan</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="num text-xs font-bold text-gold-light">
+                            {j.finalCount} karya final (total)
+                          </span>
+                        </div>
                       </div>
-                      <div className="text-right">
-                        <span className="text-[10px] uppercase font-bold text-gold-light block">Karya Final</span>
-                        <span className="num font-title text-xl font-black text-white">
-                          {j.finalCount} <span className="text-xs font-normal text-[#ded7c8]">karya</span>
-                        </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {j.eventIds.length === 0 ? (
+                          <span className="text-[11px] text-warn">Belum ada event dipilih</span>
+                        ) : (
+                          j.eventIds.map((evId) => {
+                            const ev = eventMap.get(evId);
+                            if (!ev) return null;
+                            return (
+                              <span
+                                key={evId}
+                                className="inline-flex items-center rounded border border-gold/40 bg-gold/10 px-2 py-0.5 text-[11px] font-semibold text-gold-light"
+                              >
+                                {ev.nama}
+                              </span>
+                            );
+                          })
+                        )}
                       </div>
                     </div>
                   )}
 
-                  {/* Tombol Aksi Ramah Jari (Thumb-Friendly Buttons) */}
                   <div className="flex items-center justify-end gap-2 pt-1">
                     {editId !== j.id && (
                       <button
@@ -424,7 +550,7 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
                         onClick={() => startEdit(j)}
                         className="inline-flex items-center gap-1 rounded-lg border border-gold/60 bg-gold/10 px-3 py-2 text-xs font-bold text-gold-light hover:bg-gold hover:text-ink transition-colors"
                       >
-                        Edit Nama
+                        Edit &amp; Event
                       </button>
                     )}
 
@@ -457,7 +583,6 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
             )}
           </div>
 
-          {/* Kontrol Pagination — HANYA JIKA MELEBIHI 20 JURI */}
           {totalPages > 1 && (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-line/70">
               <div className="text-xs font-semibold text-[#ded7c8] order-2 sm:order-1">
@@ -519,7 +644,7 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
             </div>
 
             <div className="rounded-lg border border-gold-dark/40 bg-gold/5 p-3 text-xs text-[#ded7c8] leading-relaxed">
-              Dewan juri masuk ke aplikasi <strong className="text-white">tanpa password</strong>. Juri cukup memilih profil namanya di layar masuk smartphone.
+              Dewan juri masuk ke aplikasi <strong className="text-white">tanpa password</strong> dan memilih event yang ditugaskan kepadanya.
             </div>
 
             <div>
@@ -548,6 +673,40 @@ export function JuriManager({ juriList }: { juriList: JuriItem[] }) {
                 required
               />
             </div>
+
+            {eventOptions.length > 0 && (
+              <div>
+                <p className="label text-sm font-bold text-white mb-1.5">
+                  Tugas Event (Checklist)
+                </p>
+                <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                  {eventOptions.map((ev) => (
+                    <label
+                      key={ev.id}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-panel2/60 px-3 py-2 text-xs font-semibold text-white hover:border-gold/60"
+                    >
+                      <input
+                        type="checkbox"
+                        name="eventIds"
+                        value={ev.id}
+                        checked={createEventIds.has(ev.id)}
+                        onChange={() => toggleCreateEvent(ev.id)}
+                        className="h-4 w-4 accent-gold cursor-pointer"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate">{ev.nama}</div>
+                        {(ev.tanggalLabel || ev.lokasi) && (
+                          <div className="text-[10px] text-muted truncate">
+                            {[ev.tanggalLabel, ev.lokasi].filter(Boolean).join(" · ")}
+                          </div>
+                        )}
+                      </div>
+                      {ev.isSelesai && <span className="text-[10px] text-muted">(Selesai)</span>}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <SubmitButton className="btn btn-gold w-full py-3 font-extrabold shadow-md">
               + Tambah Juri Baru

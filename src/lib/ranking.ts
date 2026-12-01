@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./db";
-import { loadKriteria } from "./event";
+import { loadKriteria, type EventSummary } from "./event";
 import {
   hitungKarya,
   susunRanking,
@@ -11,6 +11,7 @@ import {
 
 export type RankingData = {
   generatedAt: string;
+  event: EventSummary;
   kriteria: { id: number; kode: string; nama: string; bobotBp: number }[];
   juri: { id: number; kodeJuri: string; nama: string }[];
   resmi: RankRow[];
@@ -20,19 +21,25 @@ export type RankingData = {
 };
 
 /**
- * Hitung ranking dari data FINAL milik JURI AKTIF saja.
- * Peringkat resmi hanya untuk karya yang sudah final oleh semua juri aktif.
+ * Hitung ranking untuk 1 event tertentu dari data FINAL milik JURI AKTIF yang ditugaskan di event tersebut.
+ * Peringkat resmi hanya untuk karya yang sudah final oleh semua juri aktif yang bertugas di event itu.
  */
-export async function buildRanking(): Promise<RankingData> {
-  const kriteria: KriteriaInput[] = await loadKriteria();
+export async function buildRanking(eventId: number): Promise<RankingData> {
+  const event = await db.event.findUniqueOrThrow({ where: { id: eventId } });
+  const kriteria: KriteriaInput[] = await loadKriteria(eventId);
   const juri = await db.juri.findMany({
-    where: { isActive: true, deletedAt: null, user: { isActive: true } },
+    where: {
+      isActive: true,
+      deletedAt: null,
+      user: { isActive: true },
+      eventLinks: { some: { eventId } },
+    },
     orderBy: { kodeJuri: "asc" },
   });
   const juriIds = juri.map((j) => j.id);
 
   const karya = await db.karya.findMany({
-    where: { deletedAt: null, peserta: { deletedAt: null } },
+    where: { eventId, deletedAt: null, peserta: { deletedAt: null } },
     include: {
       peserta: true,
       penilaian: {
@@ -63,11 +70,17 @@ export async function buildRanking(): Promise<RankingData> {
 
   const { resmi, belumLengkap, belumDinilai } = susunRanking(rows, kriteria);
 
-  const drafts = await db.penilaian.groupBy({
-    by: ["juriId", "status"],
-    where: { juriId: { in: juriIds }, karya: { deletedAt: null, peserta: { deletedAt: null } } },
-    _count: { _all: true },
-  });
+  const drafts =
+    juriIds.length > 0
+      ? await db.penilaian.groupBy({
+          by: ["juriId", "status"],
+          where: {
+            juriId: { in: juriIds },
+            karya: { eventId, deletedAt: null, peserta: { deletedAt: null } },
+          },
+          _count: { _all: true },
+        })
+      : [];
   const progress = juri.map((j) => ({
     juriId: j.id,
     kodeJuri: j.kodeJuri,
@@ -79,6 +92,7 @@ export async function buildRanking(): Promise<RankingData> {
 
   return {
     generatedAt: new Date().toISOString(),
+    event,
     kriteria: kriteria.map((k) => ({ id: k.id, kode: k.kode, nama: k.nama, bobotBp: k.bobotBp })),
     juri: juri.map((j) => ({ id: j.id, kodeJuri: j.kodeJuri, nama: j.nama })),
     resmi,
@@ -87,4 +101,3 @@ export async function buildRanking(): Promise<RankingData> {
     progress,
   };
 }
-

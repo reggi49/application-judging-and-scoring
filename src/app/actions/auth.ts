@@ -1,5 +1,6 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import {
@@ -13,9 +14,15 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import {
+  ADMIN_EVENT_COOKIE,
+  getEventById,
+  isJuriAssignedToEvent,
+  JURI_EVENT_COOKIE,
+} from "@/lib/event";
 import type { ActionState } from "@/lib/action-state";
 
-/** Login Juri: tanpa password. Cukup pilih ID / nama juri. */
+/** Login Juri: tanpa password. Memilih event (otomatis terdekat / dari menu) + profil juri. */
 export async function loginJuriAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const juriId = Number(fd.get("juriId"));
   if (!juriId || !Number.isInteger(juriId)) return { error: "Pilih dewan juri terlebih dahulu." };
@@ -29,10 +36,42 @@ export async function loginJuriAction(_prev: ActionState, fd: FormData): Promise
     return { error: "Akun dewan juri tidak aktif atau tidak ditemukan." };
   }
 
-  await createSession(juri.userId);
-  await audit({ userId: juri.userId, aksi: "LOGIN_JURI", entitas: "juri", entitasId: juri.id });
+  const rawEventId = Number(fd.get("eventId"));
+  const hasEventId = Number.isInteger(rawEventId) && rawEventId > 0;
+  let targetUrl = "/juri";
 
-  redirect("/juri");
+  if (hasEventId) {
+    const ev = await getEventById(rawEventId);
+    if (!ev) {
+      return { error: "Event yang dipilih tidak ditemukan." };
+    }
+    const assigned = await isJuriAssignedToEvent(ev.id, juri.id);
+    if (!assigned) {
+      return { error: `Juri ${juri.nama} tidak ditugaskan pada event "${ev.nama}".` };
+    }
+    targetUrl = `/juri?eventId=${ev.id}`;
+  }
+
+  await createSession(juri.userId);
+
+  if (hasEventId) {
+    (await cookies()).set(JURI_EVENT_COOKIE, String(rawEventId), {
+      path: "/",
+      httpOnly: true,
+      sameSite: "lax",
+      maxAge: 60 * 60 * 24 * 30,
+    });
+  }
+
+  await audit({
+    userId: juri.userId,
+    aksi: "LOGIN_JURI",
+    entitas: "juri",
+    entitasId: juri.id,
+    dataBaru: hasEventId ? { eventId: rawEventId } : undefined,
+  });
+
+  redirect(targetUrl);
 }
 
 /** Login Admin: memakai username dan password sederhana, tanpa penguncian akun. */
@@ -55,13 +94,26 @@ export async function loginAdminAction(_prev: ActionState, fd: FormData): Promis
 
   if (!user.isActive) return { error: "Akun admin tidak aktif." };
 
-  // Pastikan akun bersih dari kuncian
   await db.user.update({
     where: { id: user.id },
     data: { failedLogins: 0, lockedUntil: null, mustChangePassword: false },
   });
 
   await createSession(user.id);
+
+  const rawEventId = Number(fd.get("eventId"));
+  if (Number.isInteger(rawEventId) && rawEventId > 0) {
+    const ev = await getEventById(rawEventId);
+    if (ev) {
+      (await cookies()).set(ADMIN_EVENT_COOKIE, String(ev.id), {
+        path: "/",
+        httpOnly: true,
+        sameSite: "lax",
+        maxAge: 60 * 60 * 24 * 30,
+      });
+    }
+  }
+
   await audit({ userId: user.id, aksi: "LOGIN_ADMIN", entitas: "user", entitasId: user.id });
 
   redirect("/admin");

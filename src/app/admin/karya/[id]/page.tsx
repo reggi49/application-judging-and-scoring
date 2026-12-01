@@ -1,8 +1,11 @@
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/dal";
+import { formatEventMeta } from "@/lib/event";
 import { PageTitle } from "@/components/Shell";
 import { KaryaDetailManager } from "./KaryaDetailManager";
+
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
@@ -27,6 +30,7 @@ export default async function KaryaDetailPage({
   const karya = await db.karya.findFirst({
     where: { id, deletedAt: null },
     include: {
+      event: true,
       peserta: true,
       gambar: {
         orderBy: [{ urutan: "asc" }, { id: "asc" }],
@@ -35,15 +39,15 @@ export default async function KaryaDetailPage({
   });
 
   if (!karya) notFound();
+  const meta = formatEventMeta(karya.event);
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-5">
       <PageTitle
         title={`Kelola Karya: ${karya.kodeKarya}`}
-        subtitle={`${karya.namaKarya} — oleh ${karya.peserta.nama}`}
+        subtitle={`${karya.namaKarya} — ${karya.peserta.nama} · Event: ${karya.event.nama}${meta ? ` (${meta})` : ""}`}
       />
       <KaryaDetailManager karya={karya} isBaru={isBaru} />
     </main>
   );
 }
-

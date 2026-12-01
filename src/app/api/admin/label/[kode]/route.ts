@@ -26,7 +26,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ kode: st
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? urlObj.host;
   const proto = req.headers.get("x-forwarded-proto") ?? (urlObj.protocol.replace(":", "") || "http");
   const baseUrl = `${proto}://${host}`;
-  const targetUrl = `${baseUrl}/juri/karya/${kode}`;
+  const eventIdParam = Number(urlObj.searchParams.get("eventId") ?? "");
+  const hasEventId = Number.isInteger(eventIdParam) && eventIdParam > 0;
+  const targetUrl = hasEventId
+    ? `${baseUrl}/juri/karya/${kode}?eventId=${eventIdParam}`
+    : `${baseUrl}/juri/karya/${kode}`;
 
   const layout = urlObj.searchParams.get("layout") ?? "40x30";
   const wParam = parseFloat(urlObj.searchParams.get("w") ?? "");

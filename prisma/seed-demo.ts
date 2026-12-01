@@ -1,6 +1,6 @@
 /**
  * DATA CONTOH UNTUK UJI COBA — jangan dijalankan di server produksi.
- * Membuat 3 juri, 3 peserta, 5 karya (dengan foto placeholder).
+ * Membuat 3 juri, 3 peserta, 5 karya (dengan foto placeholder) pada Event #1.
  */
 import { PrismaClient } from "@prisma/client";
 import { hash } from "@node-rs/argon2";
@@ -30,13 +30,27 @@ async function placeholder(text: string, hue: number) {
 }
 
 async function main() {
+  let ev = await db.event.findFirst({ orderBy: { id: "asc" } });
+  if (!ev) {
+    ev = await db.event.create({
+      data: { nama: "Event Uji Coba RWSA", tanggal: null, lokasi: "Jakarta" },
+    });
+  }
+
   const pw = await hash("Juri#2026");
 
   for (const [i, nama] of ["Juri Satu", "Juri Dua", "Juri Tiga"].entries()) {
     const kode = `J0${i + 1}`;
-    if (await db.juri.findUnique({ where: { kodeJuri: kode } })) continue;
-    const u = await db.user.create({ data: { username: kode.toLowerCase(), passwordHash: pw, role: "JURI" } });
-    await db.juri.create({ data: { kodeJuri: kode, nama, userId: u.id } });
+    let j = await db.juri.findUnique({ where: { kodeJuri: kode } });
+    if (!j) {
+      const u = await db.user.create({ data: { username: kode.toLowerCase(), passwordHash: pw, role: "JURI" } });
+      j = await db.juri.create({ data: { kodeJuri: kode, nama, userId: u.id } });
+    }
+    await db.eventJuri.upsert({
+      where: { eventId_juriId: { eventId: ev.id, juriId: j.id } },
+      update: {},
+      create: { eventId: ev.id, juriId: j.id },
+    });
   }
 
   const pesertaData = [
@@ -45,7 +59,11 @@ async function main() {
     { kodePeserta: "NRT", nama: "North Riders Garage", deskripsi: "Komunitas modifikasi touring." },
   ];
   for (const p of pesertaData) {
-    await db.peserta.upsert({ where: { kodePeserta: p.kodePeserta }, update: {}, create: p });
+    await db.peserta.upsert({
+      where: { eventId_kodePeserta: { eventId: ev.id, kodePeserta: p.kodePeserta } },
+      update: {},
+      create: { ...p, eventId: ev.id },
+    });
   }
 
   const karyaData: [string, string, string][] = [
@@ -57,7 +75,9 @@ async function main() {
   ];
   let hue = 30;
   for (const [kp, ak, nama] of karyaData) {
-    const peserta = await db.peserta.findUniqueOrThrow({ where: { kodePeserta: kp } });
+    const peserta = await db.peserta.findUniqueOrThrow({
+      where: { eventId_kodePeserta: { eventId: ev.id, kodePeserta: kp } },
+    });
     const exists = await db.karya.findFirst({ where: { pesertaId: peserta.id, akronimKarya: ak } });
     if (exists) continue;
     const created = await db.$transaction(async (tx) => {
@@ -66,6 +86,7 @@ async function main() {
       const no = p.karyaCounter;
       return tx.karya.create({
         data: {
+          eventId: ev.id,
           pesertaId: p.id,
           akronimKarya: ak,
           noUrut: no,
@@ -82,7 +103,7 @@ async function main() {
     }
     console.log("Karya:", created.kodeKarya);
   }
-  console.log("Selesai. Login juri: j01/j02/j03, password: Juri#2026");
+  console.log("Selesai.");
 }
 
 main()
@@ -91,4 +112,3 @@ main()
     process.exit(1);
   })
   .finally(() => db.$disconnect());
-

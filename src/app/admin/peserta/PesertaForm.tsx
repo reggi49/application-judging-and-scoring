@@ -7,9 +7,11 @@ import { FormMessage, SubmitButton } from "@/components/FormBits";
 
 export function PesertaForm({
   action,
+  eventId,
   initial,
 }: {
   action: (_p: ActionState, fd: FormData) => Promise<ActionState>;
+  eventId?: number;
   initial?: {
     id: number;
     kodePeserta: string;
@@ -25,6 +27,7 @@ export function PesertaForm({
   return (
     <form action={formAction} className="card max-w-xl space-y-4 p-5 sm:p-6">
       {isEdit && <input type="hidden" name="id" value={initial.id} />}
+      {eventId && <input type="hidden" name="eventId" value={eventId} />}
 
       <div>
         <label htmlFor="kodePeserta" className="label">
@@ -92,4 +95,3 @@ export function PesertaForm({
     </form>
   );
 }
-

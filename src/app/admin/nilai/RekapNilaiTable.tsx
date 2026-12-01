@@ -33,10 +33,12 @@ const PAGE_SIZE = 20;
 
 export function RekapNilaiTable({
   rows,
-  fase,
+  isSelesai,
+  eventNama,
 }: {
   rows: PenilaianRowView[];
-  fase: "PERSIAPAN" | "PENJURIAN" | "SELESAI";
+  isSelesai: boolean;
+  eventNama: string;
 }) {
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "FINAL" | "DRAFT">("ALL");
@@ -283,7 +285,7 @@ export function RekapNilaiTable({
                             {isExpanded ? "Tutup ▲" : "Rincian ▼"}
                           </button>
 
-                          {r.status === "FINAL" && fase === "PENJURIAN" && (
+                          {r.status === "FINAL" && !isSelesai && (
                             <form action={unlockPenilaianAction}>
                               <input type="hidden" name="id" value={r.id} />
                               <SubmitButton
@@ -309,7 +311,7 @@ export function RekapNilaiTable({
                                   Rincian Penilaian Juri: {r.namaJuri} ({r.kodeJuri})
                                 </h4>
                                 <p className="text-xs text-[#ded7c8] mt-0.5">
-                                  Komposisi nilai mentah per kriteria dan poin terbobot resmi RWSA 2026.
+                                  Komposisi nilai mentah per kriteria dan poin terbobot pada event {eventNama}.
                                 </p>
                               </div>
                               <div className="text-right text-xs text-[#ded7c8]">
@@ -460,7 +462,7 @@ export function RekapNilaiTable({
                       {isExpanded ? "Tutup ▲" : "Rincian Nilai ▼"}
                     </button>
 
-                    {r.status === "FINAL" && fase === "PENJURIAN" && (
+                    {r.status === "FINAL" && !isSelesai && (
                       <form action={unlockPenilaianAction}>
                         <input type="hidden" name="id" value={r.id} />
                         <SubmitButton

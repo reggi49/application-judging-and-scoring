@@ -2,10 +2,11 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { reopenPenilaian, savePenilaian, type SaveResult } from "./penilaian";
+import { reopenPenilaian, savePenilaian, type SaveResult, type ReopenResult } from "./penilaian";
 import { audit } from "./audit";
 
 export const penilaianBody = z.object({
+  eventId: z.coerce.number().int().positive("Event tidak valid."),
   kodeKarya: z.string().regex(/^[A-Za-z0-9_-]{1,20}$/, "Kode karya / nomor peserta tidak valid."),
   clientUuid: z.string().trim().min(1).max(64).default(() => randomUUID()),
   nilai: z.record(z.string().max(30), z.number().int().min(0).max(100).nullable()),
@@ -22,9 +23,10 @@ const STATUS: Record<string, number> = {
   BOBOT: 422,
   KARYA: 404,
   JURI: 403,
+  NOT_FOUND: 404,
 };
 
-export function resultToResponse(r: SaveResult) {
+export function resultToResponse(r: SaveResult | ReopenResult) {
   if (r.ok) return NextResponse.json(r);
   return NextResponse.json(r, { status: STATUS[r.code] ?? 400 });
 }
@@ -48,10 +50,10 @@ export async function processPenilaianRequest(
     );
   }
   const b = parsed.data;
-  // Jam perangkat yang ngawur (jauh di masa depan) tidak boleh mengunci edit berikutnya
   const clientUpdatedAt = Math.min(b.clientUpdatedAt, Date.now() + 60_000);
 
   const result = await savePenilaian({
+    eventId: b.eventId,
     juriId: ctx.juriId,
     kodeKarya: b.kodeKarya,
     clientUuid: b.clientUuid,
@@ -69,13 +71,20 @@ export async function processPenilaianRequest(
       aksi: ctx.oleh === "ADMIN" ? (b.final ? "ADMIN_FINAL_NILAI" : "ADMIN_DRAFT_NILAI") : "FINAL_NILAI",
       entitas: "penilaian",
       entitasId: result.state.id,
-      dataBaru: { juriId: ctx.juriId, kodeKarya: b.kodeKarya, nilai: result.state.nilai, skorJuri: result.state.skorJuri },
+      dataBaru: {
+        eventId: b.eventId,
+        juriId: ctx.juriId,
+        kodeKarya: b.kodeKarya,
+        nilai: result.state.nilai,
+        skorJuri: result.state.skorJuri,
+      },
     });
   }
   return resultToResponse(result);
 }
 
 const reopenBody = z.object({
+  eventId: z.coerce.number().int().positive("Event tidak valid."),
   kodeKarya: z.string().regex(/^[A-Za-z0-9_-]{1,20}$/, "Kode karya / nomor peserta tidak valid."),
 });
 
@@ -99,23 +108,21 @@ export async function processReopenRequest(
   }
 
   const result = await reopenPenilaian({
+    eventId: parsed.data.eventId,
     juriId: ctx.juriId,
     kodeKarya: parsed.data.kodeKarya,
     actorUserId: ctx.actorUserId,
   });
 
-  if (!result.ok) {
-    const codeMap: Record<string, number> = { FASE: 409, JURI: 403, KARYA: 404, NOT_FOUND: 404 };
-    return NextResponse.json(result, { status: codeMap[result.code] ?? 400 });
+  if (result.ok) {
+    await audit({
+      userId: ctx.actorUserId,
+      aksi: ctx.oleh === "ADMIN" ? "ADMIN_KOREKSI_NILAI" : "KOREKSI_NILAI",
+      entitas: "penilaian",
+      entitasId: result.state.id,
+      dataBaru: { eventId: parsed.data.eventId, juriId: ctx.juriId, kodeKarya: parsed.data.kodeKarya },
+    });
   }
 
-  await audit({
-    userId: ctx.actorUserId,
-    aksi: ctx.oleh === "ADMIN" ? "ADMIN_KOREKSI_NILAI" : "KOREKSI_NILAI",
-    entitas: "penilaian",
-    entitasId: result.state.id,
-    dataBaru: { juriId: ctx.juriId, kodeKarya: parsed.data.kodeKarya },
-  });
-  return NextResponse.json(result);
+  return resultToResponse(result);
 }
-

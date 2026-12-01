@@ -233,9 +233,11 @@ function buildLabelUrl(
   wMm: number,
   hMm: number,
   rotate90 = false,
-  logo: "rwsa" | "mbtech" = "mbtech"
+  logo: "rwsa" | "mbtech" = "mbtech",
+  eventId?: number,
 ): string {
-  return `/api/admin/label/${encodeURIComponent(kodeKarya)}?w=${wMm}&h=${hMm}&logo=${logo}${rotate90 ? "&rotate=1" : ""}&v=11`;
+  const evPart = eventId && eventId > 0 ? `&eventId=${eventId}` : "";
+  return `/api/admin/label/${encodeURIComponent(kodeKarya)}?w=${wMm}&h=${hMm}&logo=${logo}${rotate90 ? "&rotate=1" : ""}${evPart}&v=11`;
 }
 
 /**
@@ -243,6 +245,7 @@ function buildLabelUrl(
  */
 export async function printSingleViaBluetooth(params: {
   kodeKarya: string;
+  eventId?: number;
   wMm: number;
   hMm: number;
   rotate90?: boolean;
@@ -268,7 +271,7 @@ export async function printSingleViaBluetooth(params: {
 
   params.onProgress?.(`Menyiapkan stiker ${params.kodeKarya} (${size.w_px}×${size.h_px} px @ ${printer.dpi ?? 203} dpi)…`);
   const dataUrl = await prepareStickerDataUrl(
-    buildLabelUrl(params.kodeKarya, params.wMm, params.hMm, params.rotate90, params.logo ?? "rwsa"),
+    buildLabelUrl(params.kodeKarya, params.wMm, params.hMm, params.rotate90, params.logo ?? "rwsa", params.eventId),
     size.w_px,
     size.h_px,
     params.offsetXOverride
@@ -290,6 +293,7 @@ export async function printSingleViaBluetooth(params: {
  */
 export async function printBatchViaBluetooth(params: {
   kodeList: string[];
+  eventId?: number;
   wMm: number;
   hMm: number;
   rotate90?: boolean;
@@ -324,7 +328,7 @@ export async function printBatchViaBluetooth(params: {
     const rendered = await Promise.all(
       slice.map((kode) =>
         prepareStickerDataUrl(
-          buildLabelUrl(kode, params.wMm, params.hMm, params.rotate90, params.logo ?? "rwsa"),
+          buildLabelUrl(kode, params.wMm, params.hMm, params.rotate90, params.logo ?? "rwsa", params.eventId),
           size.w_px,
           size.h_px,
           params.offsetXOverride

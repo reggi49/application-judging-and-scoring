@@ -3,23 +3,43 @@
 import { useEffect, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
 
-export function parseKodeKaryaFromQr(text: string): string | null {
+export function parseQrTarget(text: string): { kode: string; eventId?: number } | null {
   const trimmed = text.trim();
 
-  // 1. URL pattern: misal .../juri/karya/001 atau .../juri/karya/SKR-BLM-001
+  // 1. URL lengkap atau path: misal .../juri/karya/001?eventId=2 atau .../juri/karya/001
+  try {
+    if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("/")) {
+      const u = new URL(trimmed, "http://localhost");
+      const m = u.pathname.match(/\/juri\/karya\/([A-Za-z0-9_-]{1,20})/i);
+      if (m) {
+        const evNum = Number(u.searchParams.get("eventId") ?? "");
+        return {
+          kode: m[1],
+          ...(Number.isInteger(evNum) && evNum > 0 ? { eventId: evNum } : {}),
+        };
+      }
+    }
+  } catch {
+    // Abaikan parse URL gagal, lanjut cek regex
+  }
+
   const urlMatch = trimmed.match(/\/juri\/karya\/([A-Za-z0-9_-]{1,20})/i);
-  if (urlMatch) return urlMatch[1];
+  if (urlMatch) return { kode: urlMatch[1] };
 
   // 2. Angka langsung (misal: "1", "25", "250")
   if (/^\d{1,4}$/.test(trimmed)) {
-    return trimmed.padStart(3, "0");
+    return { kode: trimmed.padStart(3, "0") };
   }
 
   // 3. Format kode karya / slot langsung (misal: "001" atau "BRM-001")
   const directMatch = trimmed.match(/^[A-Za-z0-9_-]{1,20}$/);
-  if (directMatch) return directMatch[0];
+  if (directMatch) return { kode: directMatch[0] };
 
   return null;
+}
+
+export function parseKodeKaryaFromQr(text: string): string | null {
+  return parseQrTarget(text)?.kode ?? null;
 }
 
 export function QrScannerModal({
@@ -29,7 +49,7 @@ export function QrScannerModal({
 }: {
   isOpen: boolean;
   onClose: () => void;
-  onScanSuccess: (kodeKarya: string) => void;
+  onScanSuccess: (kodeKarya: string, eventId?: number) => void;
 }) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [scannedResult, setScannedResult] = useState<string | null>(null);
@@ -69,18 +89,18 @@ export function QrScannerModal({
             aspectRatio: 1.0,
           },
           (decodedText) => {
-            const parsedKode = parseKodeKaryaFromQr(decodedText);
-            if (parsedKode) {
+            const parsed = parseQrTarget(decodedText);
+            if (parsed) {
               try {
                 if (navigator.vibrate) navigator.vibrate(100);
               } catch {}
-              setScannedResult(parsedKode);
+              setScannedResult(parsed.kode);
               if (scanner.isScanning) {
                 scanner.stop().catch(() => {});
               }
               // Beri jeda sejenak untuk feedback visual sebelum berpindah
               setTimeout(() => {
-                onScanSuccess(parsedKode);
+                onScanSuccess(parsed.kode, parsed.eventId);
               }, 400);
             } else {
               setErrorMsg(`QR terbaca ("${decodedText.slice(0, 30)}..."), tetapi bukan format ID Karya RWSA.`);

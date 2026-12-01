@@ -1,13 +1,14 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { db } from "./db";
-import { loadKriteria, getEvent } from "./event";
+import { getEventById, isJuriAssignedToEvent, loadKriteria } from "./event";
 import type { PenilaianState } from "./penilaian-types";
 import { formatScaled, isBobotValid, isNilaiValid, SCALE, skorJuriScaled, totalBobotBp } from "./scoring";
 
 export type { PenilaianState };
 
 export type SaveInput = {
+  eventId: number;
   juriId: number;
   kodeKarya: string;
   clientUuid: string;
@@ -52,28 +53,35 @@ export function toState(p: PenilaianFull): PenilaianState {
   };
 }
 
-export async function getPenilaianState(juriId: number, kodeKarya: string): Promise<PenilaianState | null> {
+export async function getPenilaianState(
+  juriId: number,
+  eventId: number,
+  kodeKarya: string,
+): Promise<PenilaianState | null> {
   const p = await db.penilaian.findFirst({
-    where: { juriId, karya: { kodeKarya } },
+    where: { juriId, karya: { eventId, kodeKarya, deletedAt: null } },
     include: { detail: { include: { kriteria: true } } },
   });
   return p ? toState(p) : null;
 }
 
 /**
- * Simpan draft / finalkan nilai. Dipakai oleh portal juri maupun fallback input admin.
+ * Simpan draft / finalkan nilai pada event tertentu. Dipakai oleh portal juri maupun fallback input admin.
  * - Idempoten: kirim ulang request yang sama tidak membuat data ganda.
  * - Data lama (clientUpdatedAt lebih kecil) tidak menimpa data baru.
- * - Setelah FINAL, perubahan ditolak (kecuali admin membuka kunci lebih dulu).
- * - Skor dihitung SERVER-side, dengan aritmetika integer.
+ * - Setelah FINAL, perubahan ditolak (kecuali dibuka kembali selama event belum Selesai).
+ * - Skor dihitung SERVER-side, dengan aritmetika integer sesuai kriteria event tersebut.
  */
 export async function savePenilaian(input: SaveInput): Promise<SaveResult> {
-  const event = await getEvent();
-  if (event.fase !== "PENJURIAN") {
-    return { ok: false, code: "FASE", message: `Penjurian tidak sedang dibuka (fase: ${event.fase}).` };
+  const event = await getEventById(input.eventId);
+  if (!event) {
+    return { ok: false, code: "KARYA", message: "Event tidak ditemukan." };
+  }
+  if (event.isSelesai) {
+    return { ok: false, code: "FASE", message: `Event "${event.nama}" telah ditandai Selesai (terkunci read-only).` };
   }
 
-  const kriteria = await loadKriteria();
+  const kriteria = await loadKriteria(event.id);
   const byKode = new Map(kriteria.map((k) => [k.kode, k]));
 
   for (const [kode, v] of Object.entries(input.nilai)) {
@@ -98,14 +106,19 @@ export async function savePenilaian(input: SaveInput): Promise<SaveResult> {
   if (!juri || juri.deletedAt || !juri.isActive || !juri.user.isActive) {
     return { ok: false, code: "JURI", message: "Juri tidak aktif." };
   }
+
+  const assigned = await isJuriAssignedToEvent(event.id, juri.id);
+  if (!assigned) {
+    return { ok: false, code: "JURI", message: `Juri ${juri.nama} tidak ditugaskan pada event "${event.nama}".` };
+  }
+
   const karya = await db.karya.findFirst({
-    where: { kodeKarya: input.kodeKarya, deletedAt: null, peserta: { deletedAt: null } },
+    where: { eventId: event.id, kodeKarya: input.kodeKarya, deletedAt: null, peserta: { deletedAt: null } },
   });
-  if (!karya) return { ok: false, code: "KARYA", message: "Karya tidak ditemukan." };
+  if (!karya) return { ok: false, code: "KARYA", message: "Karya tidak ditemukan pada event ini." };
 
   const run = () =>
     db.$transaction(async (tx): Promise<SaveResult> => {
-      // Pastikan baris ada, lalu kunci (serialisasi request konkuren untuk pasangan juri-karya)
       let row = await tx.penilaian.findUnique({ where: { juriId_karyaId: { juriId: juri.id, karyaId: karya.id } } });
       if (!row) {
         row = await tx.penilaian.create({
@@ -124,20 +137,17 @@ export async function savePenilaian(input: SaveInput): Promise<SaveResult> {
       });
 
       if (cur.status === "FINAL") {
-        // Retry dari klien setelah final sukses → idempoten bila nilainya identik
         const same =
           input.final &&
           kriteria.every((k) => cur.detail.find((d) => d.kriteriaId === k.id)?.nilai === input.nilai[k.kode]);
         if (same) return { ok: true, applied: false, alreadyFinal: true, state: toState(cur) };
-        return { ok: false, code: "LOCKED", message: "Nilai sudah FINAL dan terkunci. Hubungi admin untuk membuka kunci.", state: toState(cur) };
+        return { ok: false, code: "LOCKED", message: "Nilai sudah FINAL dan terkunci. Buka koreksi atau hubungi admin.", state: toState(cur) };
       }
 
       if (input.clientUpdatedAt < Number(cur.clientUpdatedAt)) {
-        // Data dari klien lebih lama dari yang ada di server → abaikan, kembalikan state server
         return { ok: true, applied: false, state: toState(cur) };
       }
 
-      // Terapkan nilai
       for (const [kode, v] of Object.entries(input.nilai)) {
         const k = byKode.get(kode)!;
         if (v === null) {
@@ -197,7 +207,6 @@ export async function savePenilaian(input: SaveInput): Promise<SaveResult> {
   try {
     return await run();
   } catch (e) {
-    // Balapan pembuatan baris (unique juri+karya) → coba sekali lagi
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return await run();
     throw e;
   }
@@ -236,15 +245,19 @@ export type ReopenResult =
   | { ok: true; state: PenilaianState }
   | { ok: false; code: "FASE" | "KARYA" | "JURI" | "NOT_FOUND"; message: string };
 
-/** Juri/Admin membuka kembali nilai FINAL untuk dikoreksi selama fase PENJURIAN aktif. */
+/** Juri/Admin membuka kembali nilai FINAL untuk dikoreksi selama event belum ditandai Selesai. */
 export async function reopenPenilaian(input: {
+  eventId: number;
   juriId: number;
   kodeKarya: string;
   actorUserId: number;
 }): Promise<ReopenResult> {
-  const event = await getEvent();
-  if (event.fase !== "PENJURIAN") {
-    return { ok: false, code: "FASE", message: `Penjurian tidak sedang dibuka (fase: ${event.fase}).` };
+  const event = await getEventById(input.eventId);
+  if (!event) {
+    return { ok: false, code: "KARYA", message: "Event tidak ditemukan." };
+  }
+  if (event.isSelesai) {
+    return { ok: false, code: "FASE", message: `Event "${event.nama}" telah ditandai Selesai (terkunci read-only).` };
   }
 
   const juri = await db.juri.findUnique({ where: { id: input.juriId }, include: { user: true } });
@@ -252,8 +265,13 @@ export async function reopenPenilaian(input: {
     return { ok: false, code: "JURI", message: "Juri tidak aktif." };
   }
 
+  const assigned = await isJuriAssignedToEvent(event.id, juri.id);
+  if (!assigned) {
+    return { ok: false, code: "JURI", message: `Juri ${juri.nama} tidak ditugaskan pada event "${event.nama}".` };
+  }
+
   const karya = await db.karya.findFirst({
-    where: { kodeKarya: input.kodeKarya, deletedAt: null, peserta: { deletedAt: null } },
+    where: { eventId: event.id, kodeKarya: input.kodeKarya, deletedAt: null, peserta: { deletedAt: null } },
   });
   if (!karya) return { ok: false, code: "KARYA", message: "Karya tidak ditemukan." };
 

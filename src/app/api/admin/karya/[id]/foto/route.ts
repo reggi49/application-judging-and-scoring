@@ -5,6 +5,7 @@ import { apiUser, sameOrigin } from "@/lib/dal";
 import { audit } from "@/lib/audit";
 import { MAX_FOTO_PER_KARYA } from "@/lib/env";
 import { processAndStoreImage, removeStoredImage, UploadError } from "@/lib/images";
+import { isJuriAssignedToEvent } from "@/lib/event";
 
 export const runtime = "nodejs";
 
@@ -18,21 +19,30 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const karya = await db.karya.findFirst({
     where: { id: karyaId, deletedAt: null, peserta: { deletedAt: null } },
     include: {
+      event: true,
       peserta: true,
       gambar: { orderBy: [{ urutan: "asc" }, { id: "asc" }], select: { id: true } },
     },
   });
   if (!karya) return NextResponse.json({ error: "Karya tidak ditemukan." }, { status: 404 });
 
+  if (user.role === "JURI") {
+    if (!user.juri || !(await isJuriAssignedToEvent(karya.eventId, user.juri.id))) {
+      return NextResponse.json({ error: "Anda tidak ditugaskan di event ini." }, { status: 403 });
+    }
+  }
+
   return NextResponse.json(
     {
       id: karya.id,
+      eventId: karya.eventId,
       kode: karya.kodeKarya,
       nama: karya.namaKarya,
       peserta: karya.peserta.nama,
       whatsapp: karya.whatsapp ?? "",
       deskripsi: karya.deskripsi ?? "",
       fotos: karya.gambar,
+      isSelesai: karya.event.isSelesai,
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -45,8 +55,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const karyaId = Number((await params).id);
   if (!Number.isInteger(karyaId)) return NextResponse.json({ error: "ID tidak valid." }, { status: 400 });
-  const karya = await db.karya.findFirst({ where: { id: karyaId, deletedAt: null } });
+  const karya = await db.karya.findFirst({
+    where: { id: karyaId, deletedAt: null },
+    include: { event: true },
+  });
   if (!karya) return NextResponse.json({ error: "Karya tidak ditemukan." }, { status: 404 });
+
+  if (user.role === "JURI") {
+    if (!user.juri || !(await isJuriAssignedToEvent(karya.eventId, user.juri.id))) {
+      return NextResponse.json({ error: "Anda tidak ditugaskan di event ini." }, { status: 403 });
+    }
+    if (karya.event.isSelesai) {
+      return NextResponse.json({ error: "Event sudah ditandai Selesai (terkunci read-only)." }, { status: 409 });
+    }
+  }
 
   let file: File | null = null;
   try {
@@ -58,7 +80,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   if (!file) return NextResponse.json({ error: "Tidak ada file." }, { status: 400 });
 
-  // Cek cepat sebelum memproses gambar (hemat CPU)
   const existing = await db.karyaGambar.count({ where: { karyaId } });
   if (existing >= MAX_FOTO_PER_KARYA) {
     return NextResponse.json({ error: `Maksimal ${MAX_FOTO_PER_KARYA} foto per karya.` }, { status: 409 });
@@ -73,7 +94,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "Gagal memproses gambar." }, { status: 500 });
   }
 
-  // Cek batas lagi di dalam transaksi dengan kunci baris karya (aman untuk upload paralel)
   const result = await db.$transaction(async (tx) => {
     const count = await tx.karyaGambar.count({ where: { karyaId } });
     if (count >= MAX_FOTO_PER_KARYA) return null;
@@ -96,7 +116,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: `Maksimal ${MAX_FOTO_PER_KARYA} foto per karya.` }, { status: 409 });
   }
 
-  await audit({ userId: user.id, aksi: "UPLOAD_FOTO", entitas: "karya", entitasId: karyaId, dataBaru: { gambarId: result.id } });
+  await audit({ userId: user.id, aksi: "UPLOAD_FOTO", entitas: "karya", entitasId: karyaId, dataBaru: { eventId: karya.eventId, gambarId: result.id } });
   revalidatePath(`/admin/karya/${karyaId}`);
   revalidatePath(`/juri/karya/${karya.kodeKarya}`);
   return NextResponse.json({ ok: true, id: result.id });
@@ -114,8 +134,20 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   const fotoId = Number(url.searchParams.get("fotoId"));
   if (!Number.isInteger(fotoId)) return NextResponse.json({ error: "ID foto tidak valid." }, { status: 400 });
 
-  const g = await db.karyaGambar.findUnique({ where: { id: fotoId }, include: { karya: true } });
+  const g = await db.karyaGambar.findUnique({
+    where: { id: fotoId },
+    include: { karya: { include: { event: true } } },
+  });
   if (!g || g.karyaId !== karyaId) return NextResponse.json({ error: "Foto tidak ditemukan." }, { status: 404 });
+
+  if (user.role === "JURI") {
+    if (!user.juri || !(await isJuriAssignedToEvent(g.karya.eventId, user.juri.id))) {
+      return NextResponse.json({ error: "Anda tidak ditugaskan di event ini." }, { status: 403 });
+    }
+    if (g.karya.event.isSelesai) {
+      return NextResponse.json({ error: "Event sudah ditandai Selesai (terkunci read-only)." }, { status: 409 });
+    }
+  }
 
   await db.$transaction(async (tx) => {
     await tx.karyaGambar.delete({ where: { id: fotoId } });
@@ -126,7 +158,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   });
 
   await removeStoredImage(g.filename, g.thumbFilename);
-  await audit({ userId: user.id, aksi: "HAPUS_FOTO", entitas: "karya", entitasId: g.karyaId, dataLama: { gambarId: fotoId } });
+  await audit({ userId: user.id, aksi: "HAPUS_FOTO", entitas: "karya", entitasId: g.karyaId, dataLama: { eventId: g.karya.eventId, gambarId: fotoId } });
   revalidatePath(`/admin/karya/${g.karyaId}`);
   revalidatePath(`/juri/karya/${g.karya.kodeKarya}`);
   return NextResponse.json({ ok: true });
@@ -166,8 +198,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     whatsapp = cleaned === "" ? null : cleaned;
   }
 
-  const karya = await db.karya.findUnique({ where: { id: karyaId }, include: { peserta: true } });
+  const karya = await db.karya.findUnique({
+    where: { id: karyaId },
+    include: { peserta: true, event: true },
+  });
   if (!karya) return NextResponse.json({ error: "Karya tidak ditemukan." }, { status: 404 });
+
+  if (user.role === "JURI") {
+    if (!user.juri || !(await isJuriAssignedToEvent(karya.eventId, user.juri.id))) {
+      return NextResponse.json({ error: "Anda tidak ditugaskan di event ini." }, { status: 403 });
+    }
+    if (karya.event.isSelesai) {
+      return NextResponse.json({ error: "Event sudah ditandai Selesai (terkunci read-only)." }, { status: 409 });
+    }
+  }
 
   const resolvedNamaKarya =
     namaKarya !== undefined
@@ -203,7 +247,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     aksi: "UPDATE_INFO_KARYA",
     entitas: "karya",
     entitasId: karyaId,
-    dataBaru: { namaKarya: resolvedNamaKarya, namaPeserta: resolvedNamaPeserta, whatsapp, deskripsi },
+    dataBaru: { eventId: karya.eventId, namaKarya: resolvedNamaKarya, namaPeserta: resolvedNamaPeserta, whatsapp, deskripsi },
   });
 
   revalidatePath(`/admin/karya/${karyaId}`);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { QrScannerModal } from "@/components/QrScannerModal";
 import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
 
@@ -20,14 +20,22 @@ type Item = {
 
 const PAGE_SIZE = 20;
 
+export type JuriEventView = {
+  id: number;
+  nama: string;
+  tanggalLabel: string;
+  lokasi: string | null;
+  isSelesai: boolean;
+};
+
 export function JuriKaryaList({
+  event,
   items,
-  fase,
   juriNama,
   juriKode,
 }: {
+  event: JuriEventView;
   items: Item[];
-  fase: "PERSIAPAN" | "PENJURIAN" | "SELESAI";
   juriNama: string;
   juriKode: string;
 }) {
@@ -36,6 +44,15 @@ export function JuriKaryaList({
   const [filter, setFilter] = useState<"ALL" | Item["status"]>("ALL");
   const [page, setPage] = useState(1);
   const [scannerOpen, setScannerOpen] = useState(false);
+
+  useEffect(() => {
+    void fetch("/api/juri/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ eventId: event.id }),
+    }).catch(() => {});
+  }, [event.id]);
 
   const counts = useMemo(() => {
     const c = { BELUM: 0, DRAFT: 0, FINAL: 0, total: items.length };
@@ -58,10 +75,10 @@ export function JuriKaryaList({
     });
   }, [items, q, filter]);
 
-  const handleScanSuccess = (kodeKarya: string) => {
+  const handleScanSuccess = (kodeKarya: string, scannedEventId?: number) => {
     setScannerOpen(false);
-    // Langsung menuju ke detail dan lembar penilaian karya yang di-scan
-    router.push(`/juri/karya/${encodeURIComponent(kodeKarya)}`);
+    const targetEventId = scannedEventId ?? event.id;
+    router.push(`/juri/karya/${encodeURIComponent(kodeKarya)}?eventId=${targetEventId}`);
   };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -71,11 +88,11 @@ export function JuriKaryaList({
     const num = parseInt(clean, 10);
     if (!isNaN(num) && num >= 1 && num <= 250) {
       const pad = String(num).padStart(3, "0");
-      router.push(`/juri/karya/${pad}`);
+      router.push(`/juri/karya/${pad}?eventId=${event.id}`);
       return;
     }
     if (filtered.length === 1) {
-      router.push(`/juri/karya/${filtered[0].kode}`);
+      router.push(`/juri/karya/${filtered[0].kode}?eventId=${event.id}`);
     }
   };
 
@@ -108,6 +125,29 @@ export function JuriKaryaList({
     <div className="space-y-4 pb-32 sm:pb-16">
       <PwaInstallPrompt />
 
+      {/* Banner Event Aktif & Tombol Ganti Event */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-gold/40 bg-[#1a1712] px-4 py-3 shadow-md">
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-gold-light">
+            Event Dipilih
+          </p>
+          <p className="font-title text-base sm:text-lg font-bold text-white truncate">
+            {event.nama}
+          </p>
+          {(event.tanggalLabel || event.lokasi) && (
+            <p className="text-xs text-[#ded7c8] truncate">
+              {[event.tanggalLabel, event.lokasi].filter(Boolean).join(" · ")}
+            </p>
+          )}
+        </div>
+        <Link
+          href="/juri"
+          className="btn btn-ghost btn-sm shrink-0 border border-gold/50 text-xs font-bold text-gold-light hover:bg-gold hover:text-ink"
+        >
+          ⇄ Ganti Event
+        </Link>
+      </div>
+
       {/* 1. Executive Dashboard Juri — Optimal untuk Layar Mobile & Desktop */}
       <div className="relative overflow-hidden rounded-2xl border-2 border-gold/40 bg-gradient-to-br from-panel2 via-panel to-panel2 p-4 sm:p-5 shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -118,7 +158,7 @@ export function JuriKaryaList({
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-gold-light">
-                  Dewan Juri Resmi RWSA 2026
+                  Dewan Juri · {event.nama}
                 </span>
               </div>
               <h1 className="font-title text-xl sm:text-2xl font-black text-white leading-tight">
@@ -197,13 +237,9 @@ export function JuriKaryaList({
         </div>
       </div>
 
-      {fase !== "PENJURIAN" && (
+      {event.isSelesai && (
         <div className="rounded-xl border-2 border-warn/70 bg-warn/15 px-4 py-3 text-sm font-bold text-warn">
-          <span>
-            {fase === "PERSIAPAN"
-              ? "Fase penjurian belum dibuka secara resmi oleh panitia."
-              : "Fase penjurian telah ditutup. Seluruh skor terkunci."}
-          </span>
+          <span>Event ini telah ditandai Selesai oleh admin. Seluruh skor &amp; data terkunci (read-only).</span>
         </div>
       )}
 
@@ -319,7 +355,7 @@ export function JuriKaryaList({
             return (
               <Link
                 key={it.id}
-                href={`/juri/karya/${it.kode}`}
+                href={`/juri/karya/${it.kode}?eventId=${event.id}`}
                 className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-line bg-panel p-3.5 shadow-md transition-all duration-150 hover:border-gold hover:shadow-xl active:scale-[0.99]"
               >
                 {/* Bagian Atas Kartu: ID Karya & Badge Status */}

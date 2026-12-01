@@ -6,7 +6,15 @@ import { FormMessage } from "@/components/FormBits";
 
 const PRESETS = [25, 50, 70, 75, 100];
 
-export function PesertaSlotControl({ currentTotal }: { currentTotal: number }) {
+export function PesertaSlotControl({
+  eventId,
+  currentTotal,
+  isSelesai,
+}: {
+  eventId: number;
+  currentTotal: number;
+  isSelesai: boolean;
+}) {
   const [state, formAction, isPending] = useActionState(syncTotalPesertaAction, {});
   const [customTotal, setCustomTotal] = useState(String(currentTotal));
   const [prevTotal, setPrevTotal] = useState(currentTotal);
@@ -21,24 +29,26 @@ export function PesertaSlotControl({ currentTotal }: { currentTotal: number }) {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="font-title text-base font-bold text-gold-light">
-            Atur Total Peserta
+            Atur Total Peserta Event Ini
           </h2>
           <p className="text-xs text-[#ded7c8] mt-0.5">
-            Pilih jumlah peserta aktif. Slot peserta &amp; karya (001–N) akan langsung menyesuaikan otomatis.
+            {isSelesai
+              ? "Event sudah ditandai Selesai (terkunci read-only)."
+              : "Pilih jumlah peserta aktif. Slot peserta & karya (001–N) pada event ini akan langsung menyesuaikan otomatis."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Tombol cepat preset total peserta */}
           <div className="flex flex-wrap items-center gap-1.5">
             {PRESETS.map((n) => {
               const isCurrent = currentTotal === n;
               return (
                 <form key={n} action={formAction}>
+                  <input type="hidden" name="eventId" value={eventId} />
                   <input type="hidden" name="total" value={n} />
                   <button
                     type="submit"
-                    disabled={isPending}
+                    disabled={isPending || isSelesai}
                     className={`btn btn-sm px-3 text-xs font-extrabold transition-all ${
                       isCurrent
                         ? "btn-gold shadow-md"
@@ -52,8 +62,8 @@ export function PesertaSlotControl({ currentTotal }: { currentTotal: number }) {
             })}
           </div>
 
-          {/* Input jumlah custom */}
           <form action={formAction} className="flex items-center gap-1.5">
+            <input type="hidden" name="eventId" value={eventId} />
             <input
               type="number"
               name="total"
@@ -61,13 +71,13 @@ export function PesertaSlotControl({ currentTotal }: { currentTotal: number }) {
               max={250}
               value={customTotal}
               onChange={(e) => setCustomTotal(e.target.value)}
-              disabled={isPending}
+              disabled={isPending || isSelesai}
               aria-label="Jumlah total peserta"
               className="input w-20 py-1.5 min-h-10 text-center text-sm font-bold"
             />
             <button
               type="submit"
-              disabled={isPending}
+              disabled={isPending || isSelesai}
               className="btn btn-gold btn-sm px-3.5 text-xs font-extrabold"
             >
               {isPending ? "Memproses…" : "Terapkan"}

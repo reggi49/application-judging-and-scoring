@@ -33,9 +33,11 @@ const PRESET_OPTIONS: Record<Exclude<PresetKey, "custom" | "a4">, { w: number; h
 
 interface LabelPrintClientProps {
   items: LabelItem[];
+  eventId: number;
+  eventNama: string;
 }
 
-export function LabelPrintClient({ items }: LabelPrintClientProps) {
+export function LabelPrintClient({ items, eventId, eventNama }: LabelPrintClientProps) {
   const [presetKey, setPresetKey] = useState<PresetKey>("40x30");
   const [wMm, setWMm] = useState<number>(40);
   const [hMm, setHMm] = useState<number>(30);
@@ -212,6 +214,7 @@ export function LabelPrintClient({ items }: LabelPrintClientProps) {
       const cfg = await ensureBtConnected();
       const printer = await printSingleViaBluetooth({
         kodeKarya,
+        eventId,
         wMm: cfg.wMm,
         hMm: cfg.hMm,
         rotate90: cfg.rotate90,
@@ -245,6 +248,7 @@ export function LabelPrintClient({ items }: LabelPrintClientProps) {
       const kodeList = selectedFilteredItems.map((it) => it.kodeKarya);
       const printer = await printBatchViaBluetooth({
         kodeList,
+        eventId,
         wMm: cfg.wMm,
         hMm: cfg.hMm,
         rotate90: cfg.rotate90,
@@ -374,6 +378,9 @@ export function LabelPrintClient({ items }: LabelPrintClientProps) {
             <h1 className="font-title gold-text text-lg sm:text-xl font-bold leading-tight">
               Cetak Label QR
             </h1>
+            <span className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 text-[11px] font-bold text-gold-light">
+              {eventNama}
+            </span>
             <span className="rounded-full border border-line bg-panel px-2 py-0.5 text-[11px] font-semibold text-muted">
               {safeWMm}×{safeHMm} mm{rotate90 ? " • ↻90°" : ""}
             </span>
@@ -788,8 +795,8 @@ export function LabelPrintClient({ items }: LabelPrintClientProps) {
       >
         {filteredItems.map((k) => {
           const isSelected = selectedKodes.has(k.kodeKarya);
-          const labelImageUrl = `/api/admin/label/${k.kodeKarya}?w=${safeWMm}&h=${safeHMm}&logo=${logoVariant}${rotate90 ? "&rotate=1&preview=upright" : ""}&v=11`;
-          const downloadUrl = `/api/admin/label/${k.kodeKarya}?w=${safeWMm}&h=${safeHMm}&logo=${logoVariant}${rotate90 ? "&rotate=1" : ""}&download=1&v=11`;
+          const labelImageUrl = `/api/admin/label/${k.kodeKarya}?w=${safeWMm}&h=${safeHMm}&logo=${logoVariant}${rotate90 ? "&rotate=1&preview=upright" : ""}&eventId=${eventId}&v=11`;
+          const downloadUrl = `/api/admin/label/${k.kodeKarya}?w=${safeWMm}&h=${safeHMm}&logo=${logoVariant}${rotate90 ? "&rotate=1" : ""}&eventId=${eventId}&download=1&v=11`;
           const isPrintingThis = btPrintingKode === k.kodeKarya;
 
           return (

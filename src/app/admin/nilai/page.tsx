@@ -1,29 +1,31 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/dal";
-import { getEvent } from "@/lib/event";
+import { formatEventMeta, resolveAdminEvent } from "@/lib/event";
 import { PageTitle } from "@/components/Shell";
 import { RekapNilaiTable, type PenilaianRowView } from "./RekapNilaiTable";
 
+export const dynamic = "force-dynamic";
 export const metadata = { title: "Rekap Nilai Penjurian" };
 
 export default async function AdminNilaiPage() {
   await requireAdmin();
+  const ev = await resolveAdminEvent();
+  if (!ev) redirect("/admin/events");
 
-  const [ev, penilaian] = await Promise.all([
-    getEvent(),
-    db.penilaian.findMany({
-      include: {
-        juri: true,
-        karya: { include: { peserta: true } },
-        detail: {
-          include: { kriteria: true },
-          orderBy: { kriteria: { urutan: "asc" } },
-        },
+  const penilaian = await db.penilaian.findMany({
+    where: { karya: { eventId: ev.id, deletedAt: null, peserta: { deletedAt: null } } },
+    include: {
+      juri: true,
+      karya: { include: { peserta: true } },
+      detail: {
+        include: { kriteria: true },
+        orderBy: { kriteria: { urutan: "asc" } },
       },
-      orderBy: [{ updatedAt: "desc" }],
-    }),
-  ]);
+    },
+    orderBy: [{ updatedAt: "desc" }],
+  });
 
   const rows: PenilaianRowView[] = penilaian.map((p) => {
     const details = p.detail.map((d) => {
@@ -62,11 +64,13 @@ export default async function AdminNilaiPage() {
     };
   });
 
+  const meta = formatEventMeta(ev);
+
   return (
     <main className="mx-auto max-w-7xl px-4 py-5">
       <PageTitle
         title="Rekap Nilai Penjurian"
-        subtitle="Rincian seluruh nilai yang masuk dari dewan juri, detail per kriteria & bobot, status, serta kontrol unlock."
+        subtitle={`Rincian nilai untuk event ${ev.nama}${meta ? ` (${meta})` : ""}.`}
         actions={
           <Link href="/admin/nilai/input" className="btn btn-gold btn-sm">
             Input Nilai Pengganti (Fallback)
@@ -74,7 +78,7 @@ export default async function AdminNilaiPage() {
         }
       />
 
-      <RekapNilaiTable rows={rows} fase={ev.fase} />
+      <RekapNilaiTable rows={rows} isSelesai={ev.isSelesai} eventNama={ev.nama} />
     </main>
   );
 }

@@ -1,30 +1,32 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/dal";
 import { buildRanking } from "@/lib/ranking";
-import { getEvent } from "@/lib/event";
+import { formatTanggalEvent, resolveAdminEvent } from "@/lib/event";
 import { Emblem } from "@/components/Shell";
 import { PrintButton } from "./PrintButton";
 
+export const dynamic = "force-dynamic";
 export const metadata = { title: "Berita Acara Penjurian" };
 
 export default async function BeritaAcaraPage() {
   await requireAdmin();
+  const ev = await resolveAdminEvent();
+  if (!ev) redirect("/admin/events");
 
-  const [data, ev] = await Promise.all([
-    buildRanking(),
-    getEvent(),
-  ]);
+  const data = await buildRanking(ev.id);
 
   const juara1 = data.resmi.find((r) => r.peringkat === 1);
   const juara2 = data.resmi.find((r) => r.peringkat === 2);
   const juara3 = data.resmi.find((r) => r.peringkat === 3);
 
-  const tanggalStr = new Date().toLocaleDateString("id-ID", {
+  const tanggalCetakStr = new Date().toLocaleDateString("id-ID", {
     weekday: "long",
     year: "numeric",
     month: "long",
     day: "numeric",
   });
+  const tanggalEventStr = formatTanggalEvent(ev.tanggal);
 
   return (
     <main className="mx-auto max-w-5xl px-3 sm:px-4 py-4 sm:py-8 w-full">
@@ -35,7 +37,7 @@ export default async function BeritaAcaraPage() {
         </Link>
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <a
-            href="/api/admin/export/csv"
+            href={`/api/admin/export/csv?eventId=${ev.id}`}
             download
             className="btn btn-ghost btn-sm font-bold flex-1 sm:flex-none justify-center"
           >
@@ -53,27 +55,51 @@ export default async function BeritaAcaraPage() {
             <Emblem size={56} />
           </div>
           <p className="text-xs uppercase tracking-[0.3em] text-[#ded7c8] font-bold print:text-gray-600">
-            MBTECH MOTORCYCLE DESIGN CONTEST
+            DOKUMEN RESMI PENJURIAN
           </p>
           <h1 className="font-title gold-text text-2xl font-black sm:text-3xl print:text-black print:text-2xl mt-1 tracking-wide">
             BERITA ACARA HASIL PENJURIAN
           </h1>
-          <p className="font-title text-base sm:text-lg tracking-widest text-gold-light print:text-gray-800 font-bold">
-            RIDING WITH STYLE AWARDS 2026
+          <p className="font-title text-base sm:text-lg tracking-widest text-gold-light print:text-gray-800 font-bold uppercase">
+            {ev.nama}
           </p>
           <p className="mt-2 text-xs font-semibold text-[#ded7c8] print:text-gray-600">
-            Tanggal Cetak: {tanggalStr} · Status Event: <strong className="text-white print:text-black">{ev.fase}</strong>
+            {tanggalEventStr ? (
+              <>
+                Tanggal Event: <strong className="text-white print:text-black">{tanggalEventStr}</strong>
+                {" · "}
+              </>
+            ) : null}
+            {ev.lokasi ? (
+              <>
+                Lokasi: <strong className="text-white print:text-black">{ev.lokasi}</strong>
+                {" · "}
+              </>
+            ) : null}
+            Dicetak: {tanggalCetakStr} · Status:{" "}
+            <strong className="text-white print:text-black">
+              {ev.isSelesai ? "Selesai (Final)" : "Berlangsung"}
+            </strong>
           </p>
         </div>
 
         {/* PERNYATAAN PEMBUKA */}
         <div className="mt-6 text-sm leading-relaxed text-[#ded7c8] print:text-gray-800">
           <p>
-            Pada hari ini, dewan juri kompetisi modifikasi jok motor{" "}
-            <strong className="text-white print:text-black">MBtech Riding With Style Awards 2026</strong> telah menyelesaikan seluruh
-            proses penilaian fisik karya peserta secara objektif dan seksama berdasarkan empat
-            kriteria resmi: <em>Kreativitas Design (30%)</em>, <em>Kreativitas Pola & Grafis (30%)</em>,{" "}
-            <em>Kualitas Pengerjaan (20%)</em>, dan <em>Kenyamanan & Penampilan (20%)</em>.
+            Dewan juri kompetisi{" "}
+            <strong className="text-white print:text-black">{ev.nama}</strong>
+            {tanggalEventStr ? ` yang diselenggarakan pada ${tanggalEventStr}` : ""}
+            {ev.lokasi ? ` bertempat di ${ev.lokasi}` : ""} telah melaksanakan penilaian fisik karya peserta
+            secara objektif berdasarkan {data.kriteria.length} kriteria resmi:{" "}
+            {data.kriteria.map((k, idx) => (
+              <span key={k.id}>
+                {idx > 0 && (idx === data.kriteria.length - 1 ? ", dan " : ", ")}
+                <em>
+                  {k.nama} ({k.bobotBp / 100}%)
+                </em>
+              </span>
+            ))}
+            .
           </p>
           <p className="mt-2">
             Berdasarkan akumulasi skor akhir berbobot, dewan juri dengan ini menetapkan daftar
@@ -334,7 +360,7 @@ export default async function BeritaAcaraPage() {
         {/* KLAUSUL PENUTUP */}
         <div className="mt-8 text-xs text-[#ded7c8] print:text-gray-600 leading-relaxed border-t border-line/60 pt-4 print:border-black">
           <p>
-            * Sesuai ketentuan resmi kompetisi MBtech Riding With Style Awards 2026, keputusan
+            * Sesuai ketentuan resmi kompetisi {ev.nama}, keputusan
             dewan juri bersifat <strong className="text-white print:text-black">mutlak, final, dan tidak dapat diganggu gugat</strong>.
           </p>
         </div>
@@ -359,7 +385,7 @@ export default async function BeritaAcaraPage() {
               </div>
             ))}
             <div className="flex flex-col justify-between h-28 col-span-2 sm:col-span-1">
-              <span className="text-xs font-semibold text-[#ded7c8] print:text-gray-600">Ketua Panitia RWSA</span>
+              <span className="text-xs font-semibold text-[#ded7c8] print:text-gray-600">Ketua Panitia Pelaksana</span>
               <div>
                 <div className="border-b-2 border-line/90 print:border-black mx-auto w-28 sm:w-36 mb-1.5" />
                 <span className="font-bold text-xs text-white print:text-black">

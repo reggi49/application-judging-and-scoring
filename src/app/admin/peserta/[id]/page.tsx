@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/dal";
+import { formatEventMeta } from "@/lib/event";
 import { PageTitle } from "@/components/Shell";
 import { updatePesertaAction } from "../../actions";
 import { PesertaForm } from "../PesertaForm";
@@ -18,18 +19,21 @@ export default async function EditPesertaPage({ params }: { params: Promise<{ id
 
   const p = await db.peserta.findFirst({
     where: { id, deletedAt: null },
+    include: { event: true },
   });
 
   if (!p) notFound();
+  const meta = formatEventMeta(p.event);
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-5">
       <PageTitle
         title={`Edit Peserta: ${p.kodePeserta}`}
-        subtitle={`Ubah informasi untuk peserta ${p.nama}.`}
+        subtitle={`Peserta ${p.nama} · Event: ${p.event.nama}${meta ? ` (${meta})` : ""}`}
       />
       <PesertaForm
         action={updatePesertaAction}
+        eventId={p.eventId}
         initial={{
           id: p.id,
           kodePeserta: p.kodePeserta,
@@ -41,4 +45,3 @@ export default async function EditPesertaPage({ params }: { params: Promise<{ id
     </main>
   );
 }
-

@@ -1,18 +1,26 @@
+import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/dal";
 import { buildRanking } from "@/lib/ranking";
-import { getEvent } from "@/lib/event";
+import { formatEventMeta, resolveAdminEvent } from "@/lib/event";
 import { LiveRankingDashboard } from "./LiveRankingDashboard";
 
+export const dynamic = "force-dynamic";
 export const metadata = { title: "Ranking Live" };
 
 export default async function AdminDashboardPage() {
   await requireAdmin();
-  const [data, ev] = await Promise.all([buildRanking(), getEvent()]);
+  const ev = await resolveAdminEvent();
+  if (!ev) redirect("/admin/events");
+
+  const data = await buildRanking(ev.id);
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-5">
-      <LiveRankingDashboard initial={data} initialFase={ev.fase} eventNama={ev.nama} />
+      <LiveRankingDashboard
+        key={ev.id}
+        initial={data}
+        eventMeta={formatEventMeta(ev)}
+      />
     </main>
   );
 }
-
